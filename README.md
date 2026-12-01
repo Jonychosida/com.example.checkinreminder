@@ -13,10 +13,18 @@ haven't opened it by the deadline, and locks you in it for a few minutes.
 This app only knows whether you opened the app today, never whether you
 finished the check-in, and it never fakes any data.
 
-- 当前版本：v2.8（versionCode 10）
+- 当前版本：v2.9（versionCode 11），包名 io.github.jonychosida.checkinreminder
 - 包名：`com.example.checkinreminder`
 - 最低 Android：7.0（API 24），目标 Android 14（API 34）
 - 许可证：MIT
+
+## v2.9 改了什么
+
+- 只改包名：从 com.example.checkinreminder 改成 io.github.jonychosida.checkinreminder，
+  代码和 v2.8 一样（删底部文字、列表默认只显示已选 + 前 10 个、锁倒计时只读 SP）。
+  改包名是为了能提交到 LSPosed 广场，com.example 的包名进不了广场。
+- 装 v2.9 前先卸载 com.example 那个版本（v2.7 / v2.8），LSPosed 里重新勾
+  io.github 这个新模块和作用域，并重启手机。
 
 ## v2.8 改了什么
 
