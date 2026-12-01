@@ -1,0 +1,14 @@
+# Build outputs
+build/
+*.apk
+*.aab
+*.idsig
+*.keystore
+*.jks
+# Local toolchains (not part of the repo)
+# jdk and android-sdk live outside the repo; build.sh expects
+# $HOME/jdk-17.0.21.1+2 and $HOME/android-sdk
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
