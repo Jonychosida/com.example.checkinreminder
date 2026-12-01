@@ -121,6 +121,10 @@ public class MainHook implements IXposedHookLoadPackage {
                 || lpparam.packageName.equals(MODULE_PKG)) return;
         final String pkg = lpparam.packageName;
         final ClassLoader cl = lpparam.classLoader;
+        // v2.5 LSPosed 激活识别：Hook 在目标 App 进程里跑起来了，记一次心跳。
+        // 设置界面读心跳就知道模块勾没勾、作用域生效没、重启后还活没活。
+        try { XposedStatus.recordHeartbeat(appContext(), pkg); } catch (Throwable ignored) {}
+        Log.d(TAG, "hook loaded: " + pkg);
 
         hookSafely("onResume", new Runnable() {
             @Override public void run() {

@@ -13,10 +13,21 @@ haven't opened it by the deadline, and locks you in it for a few minutes.
 This app only knows whether you opened the app today, never whether you
 finished the check-in, and it never fakes any data.
 
-- 当前版本：v2.4（versionCode 6）
+- 当前版本：v2.5（versionCode 7）
 - 包名：`io.github.jonychosida.checkinreminder`
 - 最低 Android：7.0（API 24），目标 Android 14（API 34）
 - 许可证：MIT
+
+## v2.5 改了什么
+
+- **新增 LSPosed 激活检测**：设置界面多了“LSPosed 激活”卡片。
+  Hook 在目标 App 里跑起来时会记一次心跳（通过 ContentProvider，
+  不需要 root / 存储权限），卡片显示最近一次 Hook 是什么时候、
+  对哪个 App 生效。检测前先打开一次已选 App，再点“检测 LSPosed 激活”。
+  没心跳时卡片会告诉你可能原因（模块没勾选 / 作用域没勾 App /
+  没重启手机），并有“打开 LSPosed”按钮。
+  注意：心跳只能证明 Hook 生效了，查不到 LSPosed 管理器里模块勾没勾——
+  LSPosed 没有对外提供这个查询接口，任何 App 都查不到。
 
 ## v2.4 改了什么
 
@@ -91,6 +102,7 @@ bash build.sh
 
 - `MainActivity` — 设置界面
 - `MainHook` — LSPosed Hook（通用，不写死包名）
+- `XposedStatus` — LSPosed 激活识别（Hook 心跳）
 - `ReminderReceiver` / `AlarmHelper` — 每天的提醒 / 强制打开闹钟
 - `LockGuardService` — 1 秒轮询，防切走拉回
 - `LockAccessibilityService` — 无障碍服务，窗口一变就拉回 + 打开就自动锁定

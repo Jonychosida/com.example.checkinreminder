@@ -51,7 +51,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 强制学习 v2.4 - 设置界面（简洁卡片式：浅灰底 + 白色圆角卡片 + 圆角主按钮）。
+ * 强制学习 v2.5 - 设置界面（简洁卡片式：浅灰底 + 白色圆角卡片 + 圆角主按钮）。
  * 全部用代码建界面，不依赖外部库 / XML 布局。
  * v2 改动：
  *  - 新增“运行模式”卡片：Root 模式 / 无 Root 模式一键切换，无 Root 时不碰 su，
@@ -79,6 +79,7 @@ public class MainActivity extends Activity {
 
     private TextView tvRemindTime, tvForceTime, tvLockValue;
     private TextView tvLockStatus, tvNextTime, tvHeaderStatus, tvModeHint, tvDiag;
+    private TextView tvXposedStatus;
     private Switch swAutoLock;
     private TextView tvPermNotif, tvPermAlarm, tvPermUsage;
     private TextView tvPermA11y, tvPermOverlay, tvPermBattery, tvPermWriteSettings;
@@ -253,6 +254,50 @@ public class MainActivity extends Activity {
         modeCard.addView(tvModeHint);
         root.addView(modeCard);
         refreshModeUI();
+
+        // ---------- v2.5 LSPosed 激活检测 ----------
+        root.addView(sectionTitle("LSPosed 激活"));
+        LinearLayout xposedCard = card();
+        xposedCard.setPadding(dp(16), dp(12), dp(16), dp(12));
+        tvXposedStatus = new TextView(this);
+        tvXposedStatus.setTextSize(14);
+        tvXposedStatus.setTextColor(COLOR_TEXT);
+        xposedCard.addView(tvXposedStatus);
+        TextView xposedHint = hint("Hook 在目标 App 里跑起来时会记一次心跳。检测前先打开一次已选 App，再点“检测”。心跳只能证明 Hook 生效了，查不到 LSPosed 管理器里模块勾没勾——LSPosed 没给这个查询接口。");
+        xposedHint.setPadding(0, dp(6), 0, dp(2));
+        xposedCard.addView(xposedHint);
+        LinearLayout xposedRow = new LinearLayout(this);
+        xposedRow.setOrientation(LinearLayout.HORIZONTAL);
+        xposedRow.setPadding(0, dp(8), 0, 0);
+        Button btnXposedCheck = secondaryButton("检测 LSPosed 激活");
+        btnXposedCheck.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                refreshXposedStatus();
+                Toast.makeText(MainActivity.this, "已检测，看上面的结果", Toast.LENGTH_SHORT).show();
+            }
+        });
+        LinearLayout.LayoutParams xHalf = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        xHalf.setMargins(0, 0, dp(6), 0);
+        btnXposedCheck.setLayoutParams(xHalf);
+        Button btnXposedOpen = secondaryButton("打开 LSPosed");
+        btnXposedOpen.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    Intent i = getPackageManager().getLaunchIntentForPackage(XposedStatus.LSPOSED_MANAGER_PKG);
+                    if (i != null) startActivity(i);
+                    else Toast.makeText(MainActivity.this, "没装 LSPosed 管理器", Toast.LENGTH_SHORT).show();
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "打不开 LSPosed 管理器", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        LinearLayout.LayoutParams xHalf2 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        xHalf2.setMargins(dp(6), 0, 0, 0);
+        btnXposedOpen.setLayoutParams(xHalf2);
+        xposedRow.addView(btnXposedCheck);
+        xposedRow.addView(btnXposedOpen);
+        xposedCard.addView(xposedRow);
+        root.addView(xposedCard);
 
         // ---------- 1. 时间设置 ----------
         root.addView(sectionTitle("时间设置"));
@@ -520,20 +565,21 @@ public class MainActivity extends Activity {
         });
         root.addView(btnUnlock);
 
-        TextView foot = hint("v2.4 · 只提醒、只打开 App，打卡必须你自己在 App 里完成。\n本 App 不知道、也不伪造你有没有打完卡，只判断今天打开过没有。返回键直接拦住；Home / 多任务键系统不让直接拦，按了会盖锁定遮罩并拉回，遮罩需要悬浮窗权限。锁屏时系统可能仍需解锁后才能显示强制打开的 App。");
+        TextView foot = hint("v2.5 · 只提醒、只打开 App，打卡必须你自己在 App 里完成。\n本 App 不知道、也不伪造你有没有打完卡，只判断今天打开过没有。返回键直接拦住；Home / 多任务键系统不让直接拦，按了会盖锁定遮罩并拉回，遮罩需要悬浮窗权限。锁屏时系统可能仍需解锁后才能显示强制打开的 App。");
         foot.setPadding(dp(4), dp(12), dp(4), 0);
         foot.setGravity(Gravity.CENTER);
         root.addView(foot);
 
         refreshPermStatus();
         refreshLockStatus();
+        refreshXposedStatus();
         // v2.1 节流：锁定倒计时每秒刷一次就够了，权限状态 5 秒刷一次。
         // 旧版每秒把通知/闹钟/使用情况/无障碍/悬浮窗/电池全查一遍，是卡顿主因。
         statusUpdater = new Runnable() {
             @Override public void run() {
                 statusTick++;
                 refreshLockStatus();
-                if (statusTick % 5 == 0) refreshPermStatus();
+                if (statusTick % 5 == 0) { refreshPermStatus(); refreshXposedStatus(); }
                 handler.postDelayed(this, 1000);
             }
         };
@@ -982,6 +1028,38 @@ public class MainActivity extends Activity {
         refreshNextTime();
     }
 
+    /** v2.5：读 Hook 心跳，判断 LSPosed 激活没有。 */
+    private void refreshXposedStatus() {
+        if (tvXposedStatus == null) return;
+        List<String> sel = new ArrayList<String>();
+        for (Map.Entry<String, Boolean> e : selected.entrySet()) {
+            if (e.getValue() != null && e.getValue()) sel.add(e.getKey());
+        }
+        String pkg = XposedStatus.lastHeartbeatPkg(this, sel);
+        long ts = pkg == null ? 0 : XposedStatus.readHeartbeat(this, pkg);
+        boolean bridge = XposedStatus.isXposedBridgePresent();
+        boolean manager = XposedStatus.isLsposedManagerInstalled(this);
+        StringBuilder sb = new StringBuilder();
+        if (bridge) sb.append("● 已激活：XposedBridge 已注入当前进程\n");
+        if (ts > 0) {
+            sb.append("● 已激活：最近一次 Hook 在 ")
+                    .append(XposedStatus.fmtTime(ts))
+                    .append("，目标 ").append(cachedAppName(pkg)).append("\n");
+            if (System.currentTimeMillis() - ts > 24L * 3600 * 1000) {
+                sb.append("心跳超过一天了，重启后还没打开过已选 App 吧\n");
+            }
+        } else {
+            sb.append("○ 未检测到 Hook 心跳\n");
+        }
+        if (!manager) {
+            sb.append("LSPosed 管理器未安装");
+        } else if (ts <= 0 && !bridge) {
+            sb.append("可能原因：模块没勾选 / 作用域没勾 App / 没重启手机。\n先打开一次已选 App，再点“检测 LSPosed 激活”。");
+        }
+        tvXposedStatus.setText(sb.toString().trim());
+        tvXposedStatus.setTextColor((ts > 0 || bridge) ? COLOR_GREEN : COLOR_RED);
+    }
+
     private void refreshNextTime() {
         if (tvNextTime == null) return;
         tvNextTime.setText("下次提醒 " + fmtTime(remindHour, remindMin)
@@ -1067,6 +1145,7 @@ public class MainActivity extends Activity {
         refreshModeUI();
         refreshPermStatus();
         refreshLockStatus();
+        refreshXposedStatus();
     }
 
     private static int clamp(int v, int lo, int hi) {

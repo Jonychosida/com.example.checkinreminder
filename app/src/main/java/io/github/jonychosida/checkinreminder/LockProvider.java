@@ -37,12 +37,17 @@ public class LockProvider extends ContentProvider {
         try {
             Context ctx = getContext();
             if (ctx == null || uri == null) return null;
-            String path = uri.getPath(); // /lock/<pkg> 或 /locks
+            String path = uri.getPath(); // /lock/<pkg> 或 /locks 或 /heartbeat/<pkg>
             MatrixCursor c = new MatrixCursor(new String[]{"lock_until"});
             if ("/locks".equals(path)) {
                 for (String pkg : LockStore.lockedPackages(ctx)) {
                     c.addRow(new Object[]{LockStore.getLockUntil(ctx, pkg)});
                 }
+                return c;
+            }
+            if (path != null && path.startsWith("/heartbeat/")) {
+                String pkg = path.substring("/heartbeat/".length());
+                c.addRow(new Object[]{XposedStatus.readHeartbeat(ctx, pkg)});
                 return c;
             }
             if (path != null && path.startsWith("/lock/")) {
@@ -56,6 +61,33 @@ public class LockProvider extends ContentProvider {
             Log.d(TAG, "LockProvider query failed: " + e);
             return null;
         }
+    }
+
+    /**
+     * v2.5 Hook 心跳：Hook 侧调 call("heartbeat", pkg, {ts})，
+     * 把“目标 App 进程里 Hook 跑起来了”这个事实记到本 App 的
+     * SharedPreferences（key hook_<pkg>）。本 App 自己读 SP 就行，
+     * 不走 Provider，避免循环。
+     */
+    @Override
+    public android.os.Bundle call(String method, String arg, android.os.Bundle extras) {
+        try {
+            Context ctx = getContext();
+            if (ctx == null) return null;
+            if ("heartbeat".equals(method) && arg != null) {
+                long ts = extras != null ? extras.getLong("ts", 0) : 0;
+                if (ts <= 0) ts = System.currentTimeMillis();
+                ctx.getSharedPreferences(LockStore.PREFS, Context.MODE_PRIVATE)
+                        .edit().putLong("hook_" + arg, ts).apply();
+                Log.d(TAG, "heartbeat recorded: " + arg + " ts=" + ts);
+                android.os.Bundle out = new android.os.Bundle();
+                out.putBoolean("ok", true);
+                return out;
+            }
+        } catch (Exception e) {
+            Log.d(TAG, "LockProvider call failed: " + e);
+        }
+        return null;
     }
 
     @Override
