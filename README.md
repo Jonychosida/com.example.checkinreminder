@@ -89,14 +89,6 @@ bash build.sh
 - `LockOverlayManager` — Home / 多任务切走后的全屏锁定遮罩
 - `LockProvider` / `LockStore` / `ForceLauncher` — 锁的跨进程传递和强制打开
 
-## 发布到 LSPosed 广场
-
-仓库根目录已有 LSPosed 广场要的 `README.md`、`SUMMARY`、`SCOPE`。
-去 https://modules.lsposed.org/submission 提交本仓库，官方 bot 会创建
-`Xposed-Modules-Repo/com.example.checkinreminder` 仓库并授权，之后推送
-默认分支内容，并创建 tag 为 `<versionCode>-<versionName>`（例如 `5-2.3`）、
-标题为版本号、附带签名 APK 的 Release。
-
 ## License
 
 MIT，见 [LICENSE](LICENSE)。
