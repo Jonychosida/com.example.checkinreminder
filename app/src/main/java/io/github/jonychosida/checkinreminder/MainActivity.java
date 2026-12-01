@@ -93,6 +93,13 @@ public class MainActivity extends Activity {
     private List<AppEntry> shownApps = new ArrayList<AppEntry>();
     private Map<String, Boolean> selected = new LinkedHashMap<String, Boolean>();
     private Map<String, String> nameCache = new LinkedHashMap<String, String>();
+    // v2.5 卡顿优化：图标不再启动时全量加载（几百个图标一起解码 + 全放内存，
+    // 是打开界面卡、越滑越卡的主因）。只缓存最近 48 个可见行的图标，
+    // 滑到哪行再在后台线程加载哪行的图标，加载完只刷新还在显示同一包名的行。
+    private Map<String, Drawable> iconCache = new LinkedHashMap<String, Drawable>();
+    private Set<String> loadingIcons = new HashSet<String>();
+    private java.util.concurrent.ExecutorService iconLoader =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
     private int statusTick = 0;
 
     private Handler handler = new Handler(Looper.getMainLooper());
@@ -810,7 +817,8 @@ public class MainActivity extends Activity {
                     if (pkg.equals(getPackageName())) continue;
                     String name = ri.loadLabel(getPackageManager()).toString();
                     AppEntry e = new AppEntry(name, pkg);
-                    try { e.icon = getPackageManager().getApplicationIcon(pkg); } catch (Exception ignored) {}
+                    // v2.5：这里不再读图标。图标在列表滑到那行时才懒加载，
+                    // 否则几百个图标一起解码，启动就卡、内存也涨。
                     tmp.add(e);
                 }
                 Collections.sort(tmp, new Comparator<AppEntry>() {
@@ -849,6 +857,37 @@ public class MainActivity extends Activity {
             }
         }
         if (appAdapter != null) appAdapter.notifyDataSetChanged();
+    }
+
+    /** v2.5：后台单线程加载一个 App 图标，入缓存（最多 48 个，满了清最旧的）。 */
+    private void loadIconAsync(final ImageView icon, final String pkg) {
+        synchronized (loadingIcons) {
+            if (loadingIcons.contains(pkg)) return;
+            loadingIcons.add(pkg);
+        }
+        icon.setTag(pkg);
+        iconLoader.execute(new Runnable() {
+            @Override public void run() {
+                Drawable d = null;
+                try { d = getPackageManager().getApplicationIcon(pkg); } catch (Exception ignored) {}
+                synchronized (loadingIcons) { loadingIcons.remove(pkg); }
+                if (d == null) return;
+                synchronized (iconCache) {
+                    iconCache.put(pkg, d);
+                    while (iconCache.size() > 48) {
+                        String oldest = iconCache.keySet().iterator().next();
+                        iconCache.remove(oldest);
+                    }
+                }
+                final Drawable drawable = d;
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        // 行被复用去显示别的 App 了就不贴，避免错图标
+                        if (pkg.equals(icon.getTag())) icon.setImageDrawable(drawable);
+                    }
+                });
+            }
+        });
     }
 
     private void updateSelectedCount() {
@@ -901,8 +940,17 @@ public class MainActivity extends Activity {
                 row.addView(sw);
                 row.setTag(new Object[]{icon, nameTv, pkgTv, sw});
             }
-            if (e.icon != null) icon.setImageDrawable(e.icon);
-            else icon.setImageResource(android.R.drawable.sym_def_app_icon);
+            // v2.5 图标懒加载：先画默认图标，缓存命中直接用，没命中就后台
+            // 线程单线程顺序加载，加载完只刷新还在显示同一包名的行，
+            // 滑得快也不会把错图标贴到复用的行上，也不会起一堆线程抢 CPU。
+            Drawable cached;
+            synchronized (iconCache) { cached = iconCache.get(e.pkg); }
+            if (cached != null) {
+                icon.setImageDrawable(cached);
+            } else {
+                icon.setImageResource(android.R.drawable.sym_def_app_icon);
+                loadIconAsync(icon, e.pkg);
+            }
             nameTv.setText(e.name);
             pkgTv.setText(e.pkg);
             Boolean cur = selected.get(e.pkg);
@@ -1155,6 +1203,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (handler != null && statusUpdater != null) handler.removeCallbacks(statusUpdater);
+        if (iconLoader != null) iconLoader.shutdownNow();
         super.onDestroy();
     }
 }
