@@ -13,10 +13,18 @@ haven't opened it by the deadline, and locks you in it for a few minutes.
 This app only knows whether you opened the app today, never whether you
 finished the check-in, and it never fakes any data.
 
-- 当前版本：v2.3（versionCode 5）
-- 包名：`com.example.checkinreminder`
+- 当前版本：v2.4（versionCode 6）
+- 包名：`io.github.jonychosida.checkinreminder`
 - 最低 Android：7.0（API 24），目标 Android 14（API 34）
 - 许可证：MIT
+
+## v2.4 改了什么
+
+- **包名改了**：从 `com.example.checkinreminder` 改成
+  `io.github.jonychosida.checkinreminder`。LSPosed 广场要求用自己拥有的域名，
+  没有域名就用 `io.github.<用户名>` 开头，`com.example` 通不过。
+  功能没变。注意：改了包名就是一个新 App，旧版 v2.3 不会自动升级，
+  先卸载旧版再装新版，LSPosed 作用域也要重新勾。
 
 ## 功能
 
@@ -63,7 +71,7 @@ finished the check-in, and it never fakes any data.
 锁只记录“到什么时候之前不许退出”（`lockUntil` 时间戳），Hook / 服务读的时候取最大值，任何一条通了锁就生效：
 
 1. 本 App 的 SharedPreferences（本进程）
-2. 导出的 ContentProvider `content://com.example.checkinreminder.lock/lock/<包名>`（主通道，任何进程都能查）
+2. 导出的 ContentProvider `content://io.github.jonychosida.checkinreminder.lock/lock/<包名>`（主通道，任何进程都能查）
 3. Settings.Global（需“修改系统设置”权限）
 4. 锁文件 `/data/local/tmp/cir_lock_<包名>.txt`（有 root 时用 `su` 写并 `chmod 644`）
 
@@ -79,7 +87,7 @@ bash build.sh
 
 **签名说明**：Release 里附的 APK 是本地生成的自签名 debug key 签的，不是正式 release key。如果你 fork 后自己发版，请生成自己的 release keystore 并妥善保管，换 key 会导致已安装用户无法直接升级（签名不一致）。
 
-源码入口：`app/src/main/java/com/example/checkinreminder/`，主要类：
+源码入口：`app/src/main/java/io/github/jonychosida/checkinreminder/`，主要类：
 
 - `MainActivity` — 设置界面
 - `MainHook` — LSPosed Hook（通用，不写死包名）
