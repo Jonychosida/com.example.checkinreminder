@@ -13,10 +13,18 @@ haven't opened it by the deadline, and locks you in it for a few minutes.
 This app only knows whether you opened the app today, never whether you
 finished the check-in, and it never fakes any data.
 
-- 当前版本：v2.7（versionCode 9）
+- 当前版本：v2.8（versionCode 10）
 - 包名：`com.example.checkinreminder`
 - 最低 Android：7.0（API 24），目标 Android 14（API 34）
 - 许可证：MIT
+
+## v2.8 改了什么
+
+- 删了设置界面最下面那行说明文字。
+- 列表默认只显示已选的 App + 前 10 个，点“显示全部应用”才展开；
+  每行的开关从 Switch 换成 CheckBox，滑动时省布局开销。
+- 锁倒计时只读 SharedPreferences，不读锁文件和 Settings.Global；
+  没锁的时候不每秒刷新，5 秒看一次有没有新锁。
 
 ## v2.7 改了什么（回退到 2.3）
 

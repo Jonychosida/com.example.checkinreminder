@@ -37,6 +37,7 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
+import android.widget.CheckBox;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.TimePicker;
@@ -51,7 +52,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 强制学习 v2.7 - 设置界面（简洁卡片式：浅灰底 + 白色圆角卡片 + 圆角主按钮）。
+ * 强制学习 v2.8 - 设置界面（简洁卡片式：浅灰底 + 白色圆角卡片 + 圆角主按钮）。
  * 全部用代码建界面，不依赖外部库 / XML 布局。
  * v2 改动：
  *  - 新增“运行模式”卡片：Root 模式 / 无 Root 模式一键切换，无 Root 时不碰 su，
@@ -98,7 +99,7 @@ public class MainActivity extends Activity {
     private boolean showAllApps = false;
     private String appFilter = "";
     private Button btnShowAllApps;
-    private static final int APP_LIST_PAGE = 60;
+    private static final int APP_LIST_PAGE = 10;
     // v2.6：状态文字每秒刷一次，但文字没变就不 setText。
     // 以前每秒都 setText，ScrollView 每秒重新布局一遍，也是卡的来源之一。
     private String lastLockStatusText = null;
@@ -113,6 +114,7 @@ public class MainActivity extends Activity {
     private java.util.concurrent.ExecutorService iconLoader =
             java.util.concurrent.Executors.newSingleThreadExecutor();
     private int statusTick = 0;
+    private boolean anyLockActive = false;
 
     private Handler handler = new Handler(Looper.getMainLooper());
     private Runnable statusUpdater;
@@ -554,11 +556,6 @@ public class MainActivity extends Activity {
         });
         root.addView(btnUnlock);
 
-        TextView foot = hint("v2.7 · 只提醒、只打开 App，打卡必须你自己在 App 里完成。\n本 App 不知道、也不伪造你有没有打完卡，只判断今天打开过没有。返回键直接拦住；Home / 多任务键系统不让直接拦，按了会盖锁定遮罩并拉回，遮罩需要悬浮窗权限。锁屏时系统可能仍需解锁后才能显示强制打开的 App。");
-        foot.setPadding(dp(4), dp(12), dp(4), 0);
-        foot.setGravity(Gravity.CENTER);
-        root.addView(foot);
-
         refreshPermStatus();
         refreshLockStatus();
         // v2.1 节流：锁定倒计时每秒刷一次就够了，权限状态 5 秒刷一次。
@@ -566,8 +563,10 @@ public class MainActivity extends Activity {
         statusUpdater = new Runnable() {
             @Override public void run() {
                 statusTick++;
-                refreshLockStatus();
-                if (statusTick % 10 == 0) refreshPermStatus();
+                // v2.8：没锁的时候不用每秒刷倒计时，5 秒看一次有没有新锁就行；
+                // 有锁才每秒刷倒计时。这样没锁时主线程每秒基本不干活，滑动不卡。
+                if (anyLockActive || statusTick % 5 == 0) refreshLockStatus();
+                if (statusTick % 30 == 0) refreshPermStatus();
                 handler.postDelayed(this, 1000);
             }
         };
@@ -908,14 +907,14 @@ public class MainActivity extends Activity {
             LinearLayout row;
             ImageView icon;
             TextView nameTv, pkgTv;
-            final Switch sw;
+            final CheckBox sw;
             if (convertView instanceof LinearLayout) {
                 row = (LinearLayout) convertView;
                 Object[] holder = (Object[]) row.getTag();
                 icon = (ImageView) holder[0];
                 nameTv = (TextView) holder[1];
                 pkgTv = (TextView) holder[2];
-                sw = (Switch) holder[3];
+                sw = (CheckBox) holder[3];
             } else {
                 row = new LinearLayout(MainActivity.this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
@@ -936,7 +935,7 @@ public class MainActivity extends Activity {
                 pkgTv.setPadding(0, dp(2), 0, 0);
                 text.addView(pkgTv);
                 row.addView(text);
-                sw = new Switch(MainActivity.this);
+                sw = new CheckBox(MainActivity.this);
                 row.addView(sw);
                 row.setTag(new Object[]{icon, nameTv, pkgTv, sw});
             }
@@ -1058,8 +1057,13 @@ public class MainActivity extends Activity {
         if (tvLockStatus == null) return;
         StringBuilder sb = new StringBuilder();
         boolean any = false;
+        // v2.8：倒计时只读 SP。以前每秒对每个已选 App 都读一遍锁文件 + Settings.Global，
+        // 主线程每秒做磁盘 + IPC，滑起来就卡。setLock 时各通道写的是同一个时间戳，
+        // SP 里就有，倒计时用 SP 足够；真正判断锁不锁（Hook 侧）还是走全通道。
+        android.content.SharedPreferences sp = getSharedPreferences(LockStore.PREFS, MODE_PRIVATE);
+        long now = System.currentTimeMillis();
         for (Map.Entry<String, Boolean> e : selected.entrySet()) {
-            long rem = LockStore.remainingMs(this, e.getKey());
+            long rem = Math.max(0, sp.getLong("lock_" + e.getKey(), 0) - now);
             if (rem > 0) {
                 any = true;
                 long sec = rem / 1000;
@@ -1068,6 +1072,7 @@ public class MainActivity extends Activity {
                         .append(sec % 60).append("秒\n");
             }
         }
+        anyLockActive = any;
         if (!any) sb.append("当前没有锁定的 App");
         String lockText = sb.toString().trim();
         // v2.6：文字没变就不 setText，避免每秒触发 ScrollView 重新布局
