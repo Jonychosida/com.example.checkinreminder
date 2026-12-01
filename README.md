@@ -13,10 +13,20 @@ haven't opened it by the deadline, and locks you in it for a few minutes.
 This app only knows whether you opened the app today, never whether you
 finished the check-in, and it never fakes any data.
 
-- 当前版本：v2.5（versionCode 7）
+- 当前版本：v2.6（versionCode 8）
 - 包名：`io.github.jonychosida.checkinreminder`
 - 最低 Android：7.0（API 24），目标 Android 14（API 34）
 - 许可证：MIT
+
+## v2.6 改了什么
+
+- **修 LSPosed 激活检测**：v2.5 的心跳在 Hook 刚加载时记，那时
+  Application 还没创建，心跳根本记不出去，检测永远显示“未检测到”。
+  现在改成目标 App 的 Activity 打开（onResume）时再记一次心跳，
+  一定能记到。检测前先打开一次已选 App，再点“检测”。
+- **应用列表再优化**：默认只显示前 60 个 + 已选的，点“显示全部应用”
+  才展开；状态文字没变就不刷新，避免每秒触发整个页面重新布局。
+  之前每秒都刷新状态文字，也是滑动卡的原因之一。
 
 ## v2.5 改了什么
 

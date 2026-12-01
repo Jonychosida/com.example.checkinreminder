@@ -51,7 +51,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 强制学习 v2.5 - 设置界面（简洁卡片式：浅灰底 + 白色圆角卡片 + 圆角主按钮）。
+ * 强制学习 v2.6 - 设置界面（简洁卡片式：浅灰底 + 白色圆角卡片 + 圆角主按钮）。
  * 全部用代码建界面，不依赖外部库 / XML 布局。
  * v2 改动：
  *  - 新增“运行模式”卡片：Root 模式 / 无 Root 模式一键切换，无 Root 时不碰 su，
@@ -93,6 +93,19 @@ public class MainActivity extends Activity {
     private List<AppEntry> shownApps = new ArrayList<AppEntry>();
     private Map<String, Boolean> selected = new LinkedHashMap<String, Boolean>();
     private Map<String, String> nameCache = new LinkedHashMap<String, String>();
+    // v2.6：列表只先显示前 60 个 + 已选的，点“显示全部”才展开。
+    // 以前一次把几百行全交给 ListView，ScrollView 里每次布局都要量一遍，
+    // 滑起来就卡。搜索时搜全部，不受 60 个限制。
+    private boolean showAllApps = false;
+    private String appFilter = "";
+    private Button btnShowAllApps;
+    private static final int APP_LIST_PAGE = 60;
+    // v2.6：状态文字每秒刷一次，但文字没变就不 setText。
+    // 以前每秒都 setText，ScrollView 每秒重新布局一遍，也是卡的来源之一。
+    private String lastLockStatusText = null;
+    private String lastNextTimeText = null;
+    private String lastHeaderText = null;
+    private String lastXposedText = null;
     // v2.5 卡顿优化：图标不再启动时全量加载（几百个图标一起解码 + 全放内存，
     // 是打开界面卡、越滑越卡的主因）。只缓存最近 48 个可见行的图标，
     // 滑到哪行再在后台线程加载哪行的图标，加载完只刷新还在显示同一包名的行。
@@ -449,12 +462,26 @@ public class MainActivity extends Activity {
         appAdapter = new AppAdapter();
         lvApps.setAdapter(appAdapter);
         appCard.addView(lvApps);
+        // v2.6：默认只显示前 60 个 + 已选的，点一下才展开全部。
+        btnShowAllApps = secondaryButton("显示全部应用");
+        btnShowAllApps.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                showAllApps = true;
+                applyAppListView();
+            }
+        });
+        LinearLayout.LayoutParams showAllLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(40));
+        showAllLp.setMargins(0, dp(8), 0, 0);
+        btnShowAllApps.setLayoutParams(showAllLp);
+        appCard.addView(btnShowAllApps);
         root.addView(appCard);
 
         etSearch.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {
-                filterApps(s.toString().trim());
+                appFilter = s.toString().trim();
+                filterApps(appFilter);
             }
             @Override public void afterTextChanged(Editable s) {}
         });
@@ -572,7 +599,7 @@ public class MainActivity extends Activity {
         });
         root.addView(btnUnlock);
 
-        TextView foot = hint("v2.5 · 只提醒、只打开 App，打卡必须你自己在 App 里完成。\n本 App 不知道、也不伪造你有没有打完卡，只判断今天打开过没有。返回键直接拦住；Home / 多任务键系统不让直接拦，按了会盖锁定遮罩并拉回，遮罩需要悬浮窗权限。锁屏时系统可能仍需解锁后才能显示强制打开的 App。");
+        TextView foot = hint("v2.6 · 只提醒、只打开 App，打卡必须你自己在 App 里完成。\n本 App 不知道、也不伪造你有没有打完卡，只判断今天打开过没有。返回键直接拦住；Home / 多任务键系统不让直接拦，按了会盖锁定遮罩并拉回，遮罩需要悬浮窗权限。锁屏时系统可能仍需解锁后才能显示强制打开的 App。");
         foot.setPadding(dp(4), dp(12), dp(4), 0);
         foot.setGravity(Gravity.CENTER);
         root.addView(foot);
@@ -586,7 +613,7 @@ public class MainActivity extends Activity {
             @Override public void run() {
                 statusTick++;
                 refreshLockStatus();
-                if (statusTick % 5 == 0) { refreshPermStatus(); refreshXposedStatus(); }
+                if (statusTick % 10 == 0) { refreshPermStatus(); refreshXposedStatus(); }
                 handler.postDelayed(this, 1000);
             }
         };
@@ -829,34 +856,53 @@ public class MainActivity extends Activity {
                 handler.post(new Runnable() {
                     @Override public void run() {
                         allApps.clear();
-                        shownApps.clear();
                         selected.clear();
                         for (AppEntry e : tmp) {
                             allApps.add(e);
-                            shownApps.add(e);
                             boolean checked = hasSaved ? savedCopy.contains(e.pkg) : isPreChecked(e.pkg);
                             selected.put(e.pkg, checked);
                         }
                         updateSelectedCount();
-                        if (appAdapter != null) appAdapter.notifyDataSetChanged();
+                        applyAppListView();
                     }
                 });
             }
         }).start();
     }
 
-    private void filterApps(String q) {
+    /** v2.6：决定列表显示哪些行。没搜、没点“显示全部”时只显示前 60 个 + 已选的。 */
+    private void applyAppListView() {
         shownApps.clear();
-        if (q == null || q.isEmpty()) {
+        String q = appFilter == null ? "" : appFilter.toLowerCase();
+        if (!q.isEmpty()) {
+            for (AppEntry e : allApps) {
+                if (e.name.toLowerCase().contains(q)
+                        || e.pkg.toLowerCase().contains(q)) shownApps.add(e);
+            }
+        } else if (showAllApps) {
             shownApps.addAll(allApps);
         } else {
-            String lower = q.toLowerCase();
+            int n = Math.min(APP_LIST_PAGE, allApps.size());
+            for (int i = 0; i < n; i++) shownApps.add(allApps.get(i));
             for (AppEntry e : allApps) {
-                if (e.name.toLowerCase().contains(lower)
-                        || e.pkg.toLowerCase().contains(lower)) shownApps.add(e);
+                Boolean c = selected.get(e.pkg);
+                if (c != null && c && !shownApps.contains(e)) shownApps.add(e);
+            }
+        }
+        if (btnShowAllApps != null) {
+            if (!q.isEmpty() || showAllApps || allApps.size() <= APP_LIST_PAGE) {
+                btnShowAllApps.setVisibility(View.GONE);
+            } else {
+                btnShowAllApps.setVisibility(View.VISIBLE);
+                btnShowAllApps.setText("显示全部应用（共 " + allApps.size()
+                        + " 个，当前显示 " + shownApps.size() + " 个）");
             }
         }
         if (appAdapter != null) appAdapter.notifyDataSetChanged();
+    }
+
+    private void filterApps(String q) {
+        applyAppListView();
     }
 
     /** v2.5：后台单线程加载一个 App 图标，入缓存（最多 48 个，满了清最旧的）。 */
@@ -1069,9 +1115,18 @@ public class MainActivity extends Activity {
             }
         }
         if (!any) sb.append("当前没有锁定的 App");
-        tvLockStatus.setText(sb.toString().trim());
+        String lockText = sb.toString().trim();
+        // v2.6：文字没变就不 setText，避免每秒触发 ScrollView 重新布局
+        if (!lockText.equals(lastLockStatusText)) {
+            lastLockStatusText = lockText;
+            tvLockStatus.setText(lockText);
+        }
         if (tvHeaderStatus != null) {
-            tvHeaderStatus.setText(any ? "● 锁定中" : "○ 未锁定 · " + (noRootMode ? "无 Root 模式" : "Root 模式"));
+            String h = any ? "● 锁定中" : "○ 未锁定 · " + (noRootMode ? "无 Root 模式" : "Root 模式");
+            if (!h.equals(lastHeaderText)) {
+                lastHeaderText = h;
+                tvHeaderStatus.setText(h);
+            }
         }
         refreshNextTime();
     }
@@ -1104,14 +1159,22 @@ public class MainActivity extends Activity {
         } else if (ts <= 0 && !bridge) {
             sb.append("可能原因：模块没勾选 / 作用域没勾 App / 没重启手机。\n先打开一次已选 App，再点“检测 LSPosed 激活”。");
         }
-        tvXposedStatus.setText(sb.toString().trim());
+        String xposedText = sb.toString().trim();
+        if (!xposedText.equals(lastXposedText)) {
+            lastXposedText = xposedText;
+            tvXposedStatus.setText(xposedText);
+        }
         tvXposedStatus.setTextColor((ts > 0 || bridge) ? COLOR_GREEN : COLOR_RED);
     }
 
     private void refreshNextTime() {
         if (tvNextTime == null) return;
-        tvNextTime.setText("下次提醒 " + fmtTime(remindHour, remindMin)
-                + "  ·  下次强制打开 " + fmtTime(forceHour, forceMin));
+        String text = "下次提醒 " + fmtTime(remindHour, remindMin)
+                + "  ·  下次强制打开 " + fmtTime(forceHour, forceMin);
+        if (!text.equals(lastNextTimeText)) {
+            lastNextTimeText = text;
+            tvNextTime.setText(text);
+        }
     }
 
     private void refreshPermStatus() {

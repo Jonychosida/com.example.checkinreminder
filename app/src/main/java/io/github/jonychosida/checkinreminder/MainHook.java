@@ -132,6 +132,11 @@ public class MainHook implements IXposedHookLoadPackage {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
                         Activity act = (Activity) param.thisObject;
+                        // v2.6：心跳改在这里记。handleLoadPackage 跑的时候
+                        // Application 还没创建，appContext() 经常是 null，
+                        // 心跳根本记不出去，检测当然永远显示“未检测到”。
+                        // onResume 时 Activity 一定存在，心跳一定能记。
+                        try { XposedStatus.recordHeartbeat(act, pkg); } catch (Throwable ignored) {}
                         Log.d(TAG, "app opened: " + pkg + " locked=" + isLocked(act, pkg));
                     }
                 });
