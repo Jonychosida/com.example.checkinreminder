@@ -13,42 +13,25 @@ haven't opened it by the deadline, and locks you in it for a few minutes.
 This app only knows whether you opened the app today, never whether you
 finished the check-in, and it never fakes any data.
 
-- 当前版本：v2.6（versionCode 8）
-- 包名：`io.github.jonychosida.checkinreminder`
+- 当前版本：v2.7（versionCode 9）
+- 包名：`com.example.checkinreminder`
 - 最低 Android：7.0（API 24），目标 Android 14（API 34）
 - 许可证：MIT
 
-## v2.6 改了什么
+## v2.7 改了什么（回退到 2.3）
 
-- **修 LSPosed 激活检测**：v2.5 的心跳在 Hook 刚加载时记，那时
-  Application 还没创建，心跳根本记不出去，检测永远显示“未检测到”。
-  现在改成目标 App 的 Activity 打开（onResume）时再记一次心跳，
-  一定能记到。检测前先打开一次已选 App，再点“检测”。
-- **应用列表再优化**：默认只显示前 60 个 + 已选的，点“显示全部应用”
-  才展开；状态文字没变就不刷新，避免每秒触发整个页面重新布局。
-  之前每秒都刷新状态文字，也是滑动卡的原因之一。
-
-## v2.5 改了什么
-
-- **新增 LSPosed 激活检测**：设置界面多了“LSPosed 激活”卡片。
-  Hook 在目标 App 里跑起来时会记一次心跳（通过 ContentProvider，
-  不需要 root / 存储权限），卡片显示最近一次 Hook 是什么时候、
-  对哪个 App 生效。检测前先打开一次已选 App，再点“检测 LSPosed 激活”。
-  没心跳时卡片会告诉你可能原因（模块没勾选 / 作用域没勾 App /
-  没重启手机），并有“打开 LSPosed”按钮。
-  注意：心跳只能证明 Hook 生效了，查不到 LSPosed 管理器里模块勾没勾——
-  LSPosed 没有对外提供这个查询接口，任何 App 都查不到。
-- **应用列表不卡了**：以前打开界面就把全部 App 的图标一起解码、全放
-  内存，越滑越卡。现在图标懒加载：滑到哪行才在后台单线程加载哪行的
-  图标，只缓存最近 48 个，启动时只读应用名，打开就流畅了。
-
-## v2.4 改了什么
-
-- **包名改了**：从 `com.example.checkinreminder` 改成
-  `io.github.jonychosida.checkinreminder`。LSPosed 广场要求用自己拥有的域名，
-  没有域名就用 `io.github.<用户名>` 开头，`com.example` 通不过。
-  功能没变。注意：改了包名就是一个新 App，旧版 v2.3 不会自动升级，
-  先卸载旧版再装新版，LSPosed 作用域也要重新勾。
+- **包名改回 `com.example.checkinreminder`**：v2.4–v2.6 改成
+  `io.github.jonychosida.checkinreminder` 是为了进 LSPosed 广场，
+  但改包名后在真机上返回键锁定一直不生效，LSPosed 激活检测也
+  始终检测不到。v2.7 回退到 v2.3 的包名和锁定逻辑，那个版本在
+  真机上是能锁住的。注意：改回包名又是新 App，先卸载
+  `io.github.jonychosida.checkinreminder` 那个版本再装这个，
+  LSPosed 里重新勾这个模块和作用域并重启手机。
+- **删了 LSPosed 激活检测**：v2.5 加的 Hook 心跳检测不要了，
+  设置界面里没有“LSPosed 激活”卡片了。
+- **列表不卡的优化保留了**：图标懒加载（滑到哪行才加载哪行图标，
+  只缓存最近 48 个）、列表默认只显示前 60 个 + 已选的（点“显示
+  全部应用”才展开）、状态文字没变就不刷新。
 
 ## 功能
 
@@ -95,7 +78,7 @@ finished the check-in, and it never fakes any data.
 锁只记录“到什么时候之前不许退出”（`lockUntil` 时间戳），Hook / 服务读的时候取最大值，任何一条通了锁就生效：
 
 1. 本 App 的 SharedPreferences（本进程）
-2. 导出的 ContentProvider `content://io.github.jonychosida.checkinreminder.lock/lock/<包名>`（主通道，任何进程都能查）
+2. 导出的 ContentProvider `content://com.example.checkinreminder.lock/lock/<包名>`（主通道，任何进程都能查）
 3. Settings.Global（需“修改系统设置”权限）
 4. 锁文件 `/data/local/tmp/cir_lock_<包名>.txt`（有 root 时用 `su` 写并 `chmod 644`）
 
@@ -111,11 +94,10 @@ bash build.sh
 
 **签名说明**：Release 里附的 APK 是本地生成的自签名 debug key 签的，不是正式 release key。如果你 fork 后自己发版，请生成自己的 release keystore 并妥善保管，换 key 会导致已安装用户无法直接升级（签名不一致）。
 
-源码入口：`app/src/main/java/io/github/jonychosida/checkinreminder/`，主要类：
+源码入口：`app/src/main/java/com/example/checkinreminder/`，主要类：
 
 - `MainActivity` — 设置界面
 - `MainHook` — LSPosed Hook（通用，不写死包名）
-- `XposedStatus` — LSPosed 激活识别（Hook 心跳）
 - `ReminderReceiver` / `AlarmHelper` — 每天的提醒 / 强制打开闹钟
 - `LockGuardService` — 1 秒轮询，防切走拉回
 - `LockAccessibilityService` — 无障碍服务，窗口一变就拉回 + 打开就自动锁定
