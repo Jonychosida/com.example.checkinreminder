@@ -7,6 +7,7 @@ import android.app.AppOpsManager;
 import android.app.NotificationManager;
 import android.app.TimePickerDialog;
 import android.os.PowerManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -52,7 +53,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 强制学习 v2.8 - 设置界面（简洁卡片式：浅灰底 + 白色圆角卡片 + 圆角主按钮）。
+ * 强制学习 v2.10 - 设置界面（简洁卡片式：浅灰底 + 白色圆角卡片 + 圆角主按钮）。
  * 全部用代码建界面，不依赖外部库 / XML 布局。
  * v2 改动：
  *  - 新增“运行模式”卡片：Root 模式 / 无 Root 模式一键切换，无 Root 时不碰 su，
@@ -115,6 +116,7 @@ public class MainActivity extends Activity {
             java.util.concurrent.Executors.newSingleThreadExecutor();
     private int statusTick = 0;
     private boolean anyLockActive = false;
+    private TextView tvAutostartStatus;
 
     private Handler handler = new Handler(Looper.getMainLooper());
     private Runnable statusUpdater;
@@ -461,6 +463,37 @@ public class MainActivity extends Activity {
         permCard.addView(divider());
         permCard.addView(permRow("修改系统设置", "锁跨进程传递必需，没开锁可能读不到", 6));
         root.addView(permCard);
+
+        // ---------- 自启动 / 后台运行 ----------
+        // v2.10：小米/红米（MIUI / HyperOS）会杀后台，闹钟和服务被杀就收不到提醒。
+        // 自启动开关在系统设置里，App 自己开不了，只能帮你跳到设置页，你在里面打开。
+        root.addView(sectionTitle("自启动 / 后台运行"));
+        LinearLayout autoCard = card();
+        autoCard.setPadding(dp(16), dp(14), dp(16), dp(14));
+        tvAutostartStatus = new TextView(this);
+        tvAutostartStatus.setTextSize(14);
+        tvAutostartStatus.setTextColor(COLOR_TEXT);
+        autoCard.addView(tvAutostartStatus);
+        autoCard.addView(hint("自启动开关在系统里，App 自己开不了，只能帮你跳到设置页。小米/红米：点下面按钮，在里面找到“强制学习”，打开自启动，再把电池设成无限制，不然系统会杀掉闹钟和服务。"));
+        Button btnAutostart = secondaryButton("打开自启动设置");
+        btnAutostart.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openAutostartSettings(); }
+        });
+        LinearLayout.LayoutParams autoLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(40));
+        autoLp.setMargins(0, dp(10), 0, 0);
+        btnAutostart.setLayoutParams(autoLp);
+        autoCard.addView(btnAutostart);
+        Button btnBattery = secondaryButton("申请电池无限制");
+        btnBattery.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { requestIgnoreBatteryOptimizations(); }
+        });
+        LinearLayout.LayoutParams batLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(40));
+        batLp.setMargins(0, dp(8), 0, 0);
+        btnBattery.setLayoutParams(batLp);
+        autoCard.addView(btnBattery);
+        root.addView(autoCard);
 
         // ---------- 5. 状态 ----------
         root.addView(sectionTitle("状态"));
@@ -1100,6 +1133,38 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 打开系统自启动设置：先试小米/红米的自启动管理页，打不开就退到应用详情页。 */
+    private void openAutostartSettings() {
+        Intent[] tries = new Intent[] {
+            new Intent().setComponent(new ComponentName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity")),
+            new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName()))
+        };
+        for (Intent it : tries) {
+            try {
+                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(it);
+                Toast.makeText(this, "在里面找到“强制学习”，打开自启动",
+                        Toast.LENGTH_LONG).show();
+                return;
+            } catch (Exception ignored) {}
+        }
+        Toast.makeText(this, "打不开自启动设置，请去系统设置里手动找“自启动管理”",
+                Toast.LENGTH_LONG).show();
+    }
+
+    private void requestIgnoreBatteryOptimizations() {
+        try {
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Exception e) {
+            Toast.makeText(this, "打不开，请去系统设置 → 电池里把“强制学习”设成无限制",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void refreshPermStatus() {
         // 通知
         if (tvPermNotif != null) {
@@ -1161,6 +1226,17 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {}
             tvPermBattery.setText(ok ? "已授予" : "未授予");
             tvPermBattery.setTextColor(ok ? COLOR_GREEN : COLOR_RED);
+        }
+        // 自启动卡片：电池状态（自启动开关系统不给 App 查，只能显示电池这一项）
+        if (tvAutostartStatus != null) {
+            boolean ok = false;
+            try {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                ok = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+            } catch (Exception ignored) {}
+            tvAutostartStatus.setText("电池无限制：" + (ok ? "已开" : "未开")
+                    + "（自启动需在系统设置里手动打开）");
+            tvAutostartStatus.setTextColor(ok ? COLOR_GREEN : COLOR_RED);
         }
         // 修改系统设置（Global 锁通道）
         if (tvPermWriteSettings != null) {

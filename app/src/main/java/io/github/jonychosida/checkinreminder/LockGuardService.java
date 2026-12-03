@@ -112,6 +112,16 @@ public class LockGuardService extends Service {
     }
 
     @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        // 从最近任务划掉 App 时系统会杀进程；锁还在就立刻把服务拉起来。
+        // START_STICKY 也会让系统稍后重启服务，这里是多一层兜底。
+        if (!LockStore.lockedPackages(this).isEmpty()) {
+            try { start(this); } catch (Exception ignored) {}
+        }
+        super.onTaskRemoved(rootIntent);
+    }
+
+    @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         return START_STICKY;
     }

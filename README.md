@@ -5,7 +5,7 @@
 **只提醒、只打开 App。打卡必须你自己在 App 里完成。**
 本 App 只判断今天打开过没有，不知道、也不伪造你有没有打完卡。
 
-- 当前版本：v2.9，包名 `io.github.jonychosida.checkinreminder`
+- 当前版本：v2.10，包名 `io.github.jonychosida.checkinreminder`
 - 最低 Android 7.0，许可证 MIT
 
 ## 安装

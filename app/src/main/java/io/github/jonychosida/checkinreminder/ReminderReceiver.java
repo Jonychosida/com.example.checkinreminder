@@ -93,7 +93,9 @@ public class ReminderReceiver extends BroadcastReceiver {
         if (intent == null || intent.getAction() == null) return;
         String action = intent.getAction();
         Log.d(TAG, "onReceive " + action);
-        if (Intent.ACTION_BOOT_COMPLETED.equals(action)) {
+        if (Intent.ACTION_BOOT_COMPLETED.equals(action)
+                || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
+            // 开机 / 更新后闹钟可能丢了，按保存的时间重排一次
             AlarmHelper.scheduleAll(ctx);
             return;
         }
