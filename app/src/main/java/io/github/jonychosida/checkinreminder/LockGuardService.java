@@ -67,7 +67,7 @@ public class LockGuardService extends Service {
             UsageStatsManager usm = (UsageStatsManager) getSystemService(Context.USAGE_STATS_SERVICE);
             if (usm == null) return null;
             long end = System.currentTimeMillis();
-            UsageEvents events = usm.queryEvents(end - 120 * 1000L, end);
+            UsageEvents events = usm.queryEvents(end - 15 * 1000L, end); // v2.11：只查最近 15 秒，以前查 120 秒太重
             String current = null;
             UsageEvents.Event e = new UsageEvents.Event();
             while (events.hasNextEvent()) {

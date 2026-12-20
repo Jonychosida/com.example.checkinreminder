@@ -12,7 +12,9 @@ import java.io.FileOutputStream;
 import java.io.FileInputStream;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -32,6 +34,10 @@ import java.util.Set;
  */
 public class LockStore {
     public static final String PREFS = "checkin";
+    // v2.11：进程内缓存。锁只由本 App 写，写的时候同步更新缓存，
+    // 读的时候直接用缓存，不再每次读文件 + 查 Settings.Global。
+    // 以前无障碍服务每次窗口变化都走一遍磁盘+IPC，在目标 App 里点页面就卡。
+    private static final Map<String, Long> cache = new HashMap<String, Long>();
     private static final String TAG = "CheckInReminder";
 
     public static String globalKey(String pkg) {
@@ -79,12 +85,16 @@ public class LockStore {
     }
 
     public static long getLockUntil(Context ctx, String pkg) {
+        Long c = cache.get(pkg);
+        if (c != null) return c;
         long v = 0;
         try {
             v = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                     .getLong("lock_" + pkg, 0);
         } catch (Exception ignored) {}
-        return Math.max(Math.max(v, readLockFile(pkg)), readGlobalLock(ctx, pkg));
+        long until = Math.max(Math.max(v, readLockFile(pkg)), readGlobalLock(ctx, pkg));
+        cache.put(pkg, until);
+        return until;
     }
 
     public static boolean isLocked(Context ctx, String pkg) {
@@ -96,6 +106,7 @@ public class LockStore {
     }
 
     public static void setLock(Context ctx, String pkg, long lockUntil) {
+        cache.put(pkg, lockUntil);
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().putLong("lock_" + pkg, lockUntil).apply();
         writeGlobalLock(ctx, pkg, lockUntil);
@@ -107,6 +118,7 @@ public class LockStore {
     }
 
     public static void clearLock(Context ctx, String pkg) {
+        cache.put(pkg, 0L);
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().remove("lock_" + pkg).apply();
         writeGlobalLock(ctx, pkg, 0);
@@ -115,6 +127,7 @@ public class LockStore {
     }
 
     public static void clearAllLocks(Context ctx) {
+        cache.clear();
         SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         Set<String> pkgs = new HashSet<String>();
         for (String k : sp.getAll().keySet()) {

@@ -47,7 +47,21 @@ public class MainHook implements IXposedHookLoadPackage {
         return null;
     }
 
+    private boolean cachedLocked = false;
+    private long cachedLockedAt = 0;
+
     private boolean isLocked(Context ctx, String pkg) {
+        // v2.11：2 秒内复用上次结果。以前每次返回/finish 检查都走
+        // Provider IPC + 读文件 + 查 Global，在目标 App 里点页面就卡。
+        long nowMs = System.currentTimeMillis();
+        if (nowMs - cachedLockedAt < 2000) return cachedLocked;
+        boolean r = isLockedSlow(ctx, pkg);
+        cachedLocked = r;
+        cachedLockedAt = nowMs;
+        return r;
+    }
+
+    private boolean isLockedSlow(Context ctx, String pkg) {
         if (ctx == null) ctx = appContext();
         if (ctx == null) return false;
         long now = System.currentTimeMillis();
@@ -127,8 +141,9 @@ public class MainHook implements IXposedHookLoadPackage {
                 XposedHelpers.findAndHookMethod(Activity.class, "onResume", new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
-                        Activity act = (Activity) param.thisObject;
-                        Log.d(TAG, "app opened: " + pkg + " locked=" + isLocked(act, pkg));
+                        // v2.11：只记日志，不查锁。以前每次切页面（onResume）
+                        // 都走一遍 Provider IPC + 读文件，在目标 App 里点页面就卡。
+                        Log.d(TAG, "app opened: " + pkg);
                     }
                 });
             }
@@ -154,7 +169,17 @@ public class MainHook implements IXposedHookLoadPackage {
                             @Override
                             protected void beforeHookedMethod(MethodHookParam param) {
                                 Activity act = (Activity) param.thisObject;
-                                if (isLocked(act, pkg)) {
+                                // v2.11：finish / finishAfterTransition 只拦根 Activity。
+                                // App 内切页面经常 finish 当前页，全拦会让多邻国里
+                                // 有些页面打不开；finishAffinity / finishAndRemoveTask
+                                // 是退出整个任务，照拦。
+                                boolean exitsApp = m.startsWith("finishA")
+                                        || m.startsWith("finishAnd");
+                                if (!exitsApp) {
+                                    try { exitsApp = act.isTaskRoot(); }
+                                    catch (Throwable ignored) { exitsApp = true; }
+                                }
+                                if (exitsApp && isLocked(act, pkg)) {
                                     Log.d(TAG, "locked, " + m + " blocked: " + pkg);
                                     param.setResult(null);
                                 }

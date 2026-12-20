@@ -27,6 +27,8 @@ public class LockAccessibilityService extends AccessibilityService {
     private static final String TAG = "CheckInReminder";
     private static final String MODULE_PKG = "io.github.jonychosida.checkinreminder";
     private long lastPullMs = 0;
+    private String lastFg = null;
+    private long lastFgAt = 0;
 
     public static boolean isEnabled(android.content.Context ctx) {
         try {
@@ -62,6 +64,18 @@ public class LockAccessibilityService extends AccessibilityService {
         CharSequence pkgCs = event.getPackageName();
         if (pkgCs == null) return;
         String fg = pkgCs.toString();
+        // v2.11：同包名 300ms 内的重复事件直接忽略。App 内切页面时
+        // 窗口变化事件一连串来，每次都查锁就是卡顿来源。
+        long nowMs = System.currentTimeMillis();
+        if (fg.equals(lastFg) && nowMs - lastFgAt < 300) return;
+        lastFg = fg;
+        lastFgAt = nowMs;
+        // v2.11：已经在被锁的 App 里就直接返回，不走自动锁定检查。
+        // 以前在多邻国里点每个页面都先查一遍自动锁定（读 SP + 查锁）。
+        if (LockStore.lockedPackages(this).contains(fg)) {
+            LockOverlayManager.hide(this);
+            return;
+        }
         // v2.2 自动锁定：手动打开已选 App 也锁。旧版锁只在强制打开/测试那一刻才设，
         // 用户手动打开 App 测，根本没设过锁，当然退得出去。
         // 开关在设置界面“打开已选 App 就自动锁定”，默认开，不想要就关掉。
